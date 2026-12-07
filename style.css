@@ -108,9 +108,18 @@ h1 { font-size: 1.75rem; letter-spacing: -0.02em; }
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
 }
-.cal-grid button[aria-pressed="true"] { background: var(--accent); color: #052e12; font-weight: 700; }
-.cal-grid button.today { outline: 2px solid var(--fg); outline-offset: -2px; }
+.cal-grid button.done { background: var(--accent); color: #052e12; font-weight: 700; }
+.cal-grid button.today { text-decoration: underline 2px; text-underline-offset: 0.2em; }
+.cal-grid button[aria-pressed="true"] { outline: 2px solid var(--fg); outline-offset: 2px; }
 .cal-grid button:disabled { opacity: 0.3; }
+
+.day { display: flex; flex-direction: column; gap: 0.75rem; }
+.day h2 { font-size: 1.1rem; }
+.day .btn { flex: none; }
+#day-rides { display: grid; gap: 1rem; }
+.ride { display: grid; gap: 0.5rem; }
+.ride-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
+.ride-head button { border: 0; background: none; color: #f87171; font-size: 1rem; padding: 0.5rem 0; }
 
 /* Workout */
 /* Bottom room keeps the controls clear of Android's "swipe to exit full screen" toast. */

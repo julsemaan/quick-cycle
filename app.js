@@ -27,15 +27,36 @@ const settings = {
 
 const saveSettings = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 
-// Days with a finished ride. Named "rides" to avoid shadowing window.history.
-let rides = new Set(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]"));
+// Finished rides by day: { "YYYY-MM-DD": [{ total, relaxed, intense }] }, times in seconds.
+// Named "rides" to avoid shadowing window.history.
+const RIDE_FIELDS = [
+  { key: "total", label: "Total", step: 60 },
+  { key: "relaxed", label: "Relaxed", step: 15, kind: "relaxed" },
+  { key: "intense", label: "Intense", step: 15, kind: "intense" },
+];
 
-const saveRides = () => localStorage.setItem(HISTORY_KEY, JSON.stringify([...rides].sort()));
+// Backups and storage from before ride details hold a plain list of dates.
+const toRides = (h) =>
+  Array.isArray(h) ? Object.fromEntries(h.map((d) => [d, [{ total: 0, relaxed: 0, intense: 0 }]])) : h;
+const countRides = (r) => Object.values(r).flat().length;
+const sortedRides = () => Object.fromEntries(Object.entries(rides).sort());
 
-function record(date = new Date()) {
-  rides.add(dayKey(date));
+let rides = toRides(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "{}"));
+
+const saveRides = () => localStorage.setItem(HISTORY_KEY, JSON.stringify(sortedRides()));
+
+const rideOf = (s) => ({
+  total: totalOf(buildPhases(s)),
+  relaxed: s.relaxed * s.rounds,
+  intense: s.intense * s.rounds,
+});
+
+function addRide(key, ride) {
+  (rides[key] ??= []).push(ride);
   saveRides();
 }
+
+const record = (s, date = new Date()) => addRide(dayKey(date), rideOf(s));
 
 function buildPhases(s) {
   const phases = [];
@@ -67,37 +88,50 @@ function holdRepeat(button, action) {
   button.addEventListener("click", (e) => e.detail === 0 && action()); // keyboard
 }
 
-function renderSetup() {
-  const list = $("fields");
-  list.replaceChildren();
-  for (const f of FIELDS) {
-    const li = document.createElement("li");
-    li.className = "field";
-    if (f.time) li.style.setProperty("--kind", `var(--${f.key})`);
-    li.innerHTML = `
-      <span class="label">${f.label}</span>
-      <div class="stepper">
-        <button aria-label="Less ${f.label}">−</button>
-        <output></output>
-        <button aria-label="More ${f.label}">+</button>
-      </div>`;
-    const [minus, plus] = li.querySelectorAll("button");
-    const output = li.querySelector("output");
-    const show = () => {
-      const v = settings[f.key];
-      output.textContent = !f.time ? v : v === 0 ? "Off" : fmt(v);
-      $("setup-total").textContent = fmt(totalOf(buildPhases(settings)));
-    };
-    const change = (dir) => {
-      settings[f.key] = Math.min(f.max, Math.max(f.min, settings[f.key] + dir * f.step));
-      saveSettings();
-      show();
-    };
-    holdRepeat(minus, () => change(-1));
-    holdRepeat(plus, () => change(1));
+// A labelled −/+ row, shared by the settings and the ride details.
+function stepperRow({ label, kind, step, min = 0, max = Infinity, format = fmt, get, set }) {
+  const li = document.createElement("li");
+  li.className = "field";
+  if (kind) li.style.setProperty("--kind", `var(--${kind})`);
+  li.innerHTML = `
+    <span class="label">${label}</span>
+    <div class="stepper">
+      <button aria-label="Less ${label}">−</button>
+      <output></output>
+      <button aria-label="More ${label}">+</button>
+    </div>`;
+  const [minus, plus] = li.querySelectorAll("button");
+  const output = li.querySelector("output");
+  const show = () => (output.textContent = format(get()));
+  const change = (dir) => {
+    set(Math.min(max, Math.max(min, get() + dir * step)));
     show();
-    list.append(li);
-  }
+  };
+  holdRepeat(minus, () => change(-1));
+  holdRepeat(plus, () => change(1));
+  show();
+  return li;
+}
+
+const renderTotal = () => ($("setup-total").textContent = fmt(totalOf(buildPhases(settings))));
+
+function renderSetup() {
+  $("fields").replaceChildren(
+    ...FIELDS.map((f) =>
+      stepperRow({
+        ...f,
+        kind: f.time && f.key,
+        format: f.time ? (v) => (v === 0 ? "Off" : fmt(v)) : String,
+        get: () => settings[f.key],
+        set: (v) => {
+          settings[f.key] = v;
+          saveSettings();
+          renderTotal();
+        },
+      }),
+    ),
+  );
+  renderTotal();
 }
 
 function showScreen(id) {
@@ -108,6 +142,7 @@ function showScreen(id) {
 
 const monthStart = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1);
 let month = monthStart();
+let selected = null; // day key shown in the details panel
 
 function renderCalendar() {
   const y = month.getFullYear();
@@ -122,29 +157,80 @@ function renderCalendar() {
     const key = dayKey(date);
     const button = document.createElement("button");
     button.textContent = d;
-    button.setAttribute("aria-pressed", rides.has(key));
+    button.setAttribute("aria-pressed", key === selected);
+    button.classList.toggle("done", key in rides);
     button.classList.toggle("today", key === today);
     button.disabled = key > today;
     if (d === 1) button.style.gridColumnStart = ((date.getDay() + 6) % 7) + 1; // Monday first
     button.addEventListener("click", () => {
-      rides.delete(key) || rides.add(key);
-      saveRides();
+      selected = key;
       renderCalendar();
     });
-    count += rides.has(key);
+    count += rides[key]?.length ?? 0;
     grid.append(button);
   }
   $("cal-count").textContent = `${count} ${count === 1 ? "ride" : "rides"}`;
   $("cal-next").disabled = month >= monthStart();
+  renderDay();
+}
+
+function renderDay() {
+  $("day").hidden = !selected;
+  if (!selected) return;
+  const [y, m, d] = selected.split("-").map(Number);
+  $("day-title").textContent = new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  const list = rides[selected] ?? [];
+  $("day-rides").replaceChildren(
+    ...list.map((ride, i) => {
+      const card = document.createElement("div");
+      card.className = "ride";
+      card.innerHTML = `<div class="ride-head"><span>Ride ${i + 1}</span><button>Remove</button></div>`;
+      card.querySelector("button").addEventListener("click", () => {
+        if (!confirm("Remove this ride?")) return;
+        list.splice(i, 1);
+        if (!list.length) delete rides[selected];
+        saveRides();
+        renderCalendar();
+      });
+      const fields = document.createElement("ul");
+      fields.className = "fields";
+      fields.append(
+        ...RIDE_FIELDS.map((f) =>
+          stepperRow({
+            ...f,
+            get: () => ride[f.key],
+            set: (v) => {
+              ride[f.key] = v;
+              saveRides();
+            },
+          }),
+        ),
+      );
+      card.append(fields);
+      return card;
+    }),
+  );
+}
+
+function openHistory() {
+  month = monthStart();
+  selected = dayKey(new Date());
+  renderCalendar();
+  showScreen("history");
 }
 
 function shiftMonth(dir) {
   month = new Date(month.getFullYear(), month.getMonth() + dir, 1);
+  selected = null;
   renderCalendar();
 }
 
 async function backup() {
-  const data = { app: "quick-cycle", version: 1, history: [...rides].sort(), settings };
+  const data = { app: "quick-cycle", version: 2, history: sortedRides(), settings };
   const file = new File([JSON.stringify(data, null, 2)], `quick-cycle-${dayKey(new Date())}.json`, {
     type: "application/json",
   });
@@ -163,9 +249,10 @@ async function restore(file) {
   try {
     data = JSON.parse(await file.text());
   } catch {}
-  if (!Array.isArray(data?.history)) return alert("This file isn't a Quick Cycle backup.");
-  if (!confirm(`Replace ${rides.size} days with ${data.history.length} from the backup?`)) return;
-  rides = new Set(data.history);
+  if (!(data?.history instanceof Object)) return alert("This file isn't a Quick Cycle backup.");
+  const restored = toRides(data.history);
+  if (!confirm(`Replace ${countRides(rides)} rides with ${countRides(restored)} from the backup?`)) return;
+  rides = restored;
   Object.assign(settings, data.settings);
   saveRides();
   saveSettings();
@@ -261,7 +348,7 @@ function loadSaved() {
   if (!saved) return null;
   const left = totalOf(buildPhases(saved.settings)) - elapsedMs(saved) / 1000;
   if (left > 0) return { ...saved, left };
-  record(new Date(Date.now() + left * 1000));
+  record(saved.settings, new Date(Date.now() + left * 1000));
   localStorage.removeItem(WORKOUT_KEY);
   return null;
 }
@@ -357,7 +444,7 @@ function stop() {
 }
 
 function finish() {
-  record();
+  record(workout.settings);
   $("done-summary").textContent = `${fmt(workout.total)} · ${workout.settings.rounds} rounds`;
   stop();
   cue("finish");
@@ -377,10 +464,10 @@ $("pause").addEventListener("click", togglePause);
 $("skip").addEventListener("click", skip);
 $("end").addEventListener("click", end);
 $("back").addEventListener("click", () => showScreen("setup"));
-$("open-history").addEventListener("click", () => {
-  month = monthStart();
+$("open-history").addEventListener("click", openHistory);
+$("add-ride").addEventListener("click", () => {
+  addRide(selected, rideOf(settings));
   renderCalendar();
-  showScreen("history");
 });
 $("history-back").addEventListener("click", () => showScreen("setup"));
 $("cal-prev").addEventListener("click", () => shiftMonth(-1));

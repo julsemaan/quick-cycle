@@ -6,7 +6,7 @@ Interval timer for indoor cycling. It's a static site with no build step, made f
 - The workout runs in full screen and keeps the screen awake (Screen Wake Lock API).
 - The timer keeps running when you switch tabs or apps. If the browser reloads the page, tap **Continue** to pick up where you left off.
 - The background color shows the phase. Beeps and vibration mark the last 3 seconds and each phase change.
-- **History** shows finished rides on a calendar. Tap a day to add or remove it. **Back up** saves history and settings to a JSON file and **Restore** loads one. Everything stays on the device.
+- **History** shows finished rides on a calendar. Tap a day to see its rides (total, relaxed and intense time), edit or remove them, or add one. **Back up** saves history and settings to a JSON file and **Restore** loads one. Everything stays on the device.
 
 ## Deploy to GitHub Pages
 
