@@ -12,14 +12,30 @@ const FIELDS = [
 const LABELS = Object.fromEntries(FIELDS.map((f) => [f.key, f.label]));
 const STORAGE_KEY = "quick-cycle:settings";
 const WORKOUT_KEY = "quick-cycle:workout";
+const HISTORY_KEY = "quick-cycle:history";
 
 const $ = (id) => document.getElementById(id);
-const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const pad = (n) => String(n).padStart(2, "0");
+const fmt = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+// Local date as "YYYY-MM-DD"; these keys sort and compare as strings.
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 const settings = {
   ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])),
   ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"),
 };
+
+const saveSettings = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+
+// Days with a finished ride. Named "rides" to avoid shadowing window.history.
+let rides = new Set(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]"));
+
+const saveRides = () => localStorage.setItem(HISTORY_KEY, JSON.stringify([...rides].sort()));
+
+function record(date = new Date()) {
+  rides.add(dayKey(date));
+  saveRides();
+}
 
 function buildPhases(s) {
   const phases = [];
@@ -53,6 +69,7 @@ function holdRepeat(button, action) {
 
 function renderSetup() {
   const list = $("fields");
+  list.replaceChildren();
   for (const f of FIELDS) {
     const li = document.createElement("li");
     li.className = "field";
@@ -73,7 +90,7 @@ function renderSetup() {
     };
     const change = (dir) => {
       settings[f.key] = Math.min(f.max, Math.max(f.min, settings[f.key] + dir * f.step));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      saveSettings();
       show();
     };
     holdRepeat(minus, () => change(-1));
@@ -85,6 +102,75 @@ function renderSetup() {
 
 function showScreen(id) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== id;
+}
+
+/* ---------- History screen ---------- */
+
+const monthStart = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1);
+let month = monthStart();
+
+function renderCalendar() {
+  const y = month.getFullYear();
+  const m = month.getMonth();
+  const today = dayKey(new Date());
+  $("cal-title").textContent = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  const grid = $("cal-days");
+  grid.replaceChildren();
+  let count = 0;
+  for (let d = 1, date; (date = new Date(y, m, d)).getMonth() === m; d++) {
+    const key = dayKey(date);
+    const button = document.createElement("button");
+    button.textContent = d;
+    button.setAttribute("aria-pressed", rides.has(key));
+    button.classList.toggle("today", key === today);
+    button.disabled = key > today;
+    if (d === 1) button.style.gridColumnStart = ((date.getDay() + 6) % 7) + 1; // Monday first
+    button.addEventListener("click", () => {
+      rides.delete(key) || rides.add(key);
+      saveRides();
+      renderCalendar();
+    });
+    count += rides.has(key);
+    grid.append(button);
+  }
+  $("cal-count").textContent = `${count} ${count === 1 ? "ride" : "rides"}`;
+  $("cal-next").disabled = month >= monthStart();
+}
+
+function shiftMonth(dir) {
+  month = new Date(month.getFullYear(), month.getMonth() + dir, 1);
+  renderCalendar();
+}
+
+async function backup() {
+  const data = { app: "quick-cycle", version: 1, history: [...rides].sort(), settings };
+  const file = new File([JSON.stringify(data, null, 2)], `quick-cycle-${dayKey(new Date())}.json`, {
+    type: "application/json",
+  });
+  if (navigator.canShare?.({ files: [file] })) {
+    return navigator.share({ files: [file] }).catch(() => {}); // cancelled
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href));
+}
+
+async function restore(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {}
+  if (!Array.isArray(data?.history)) return alert("This file isn't a Quick Cycle backup.");
+  if (!confirm(`Replace ${rides.size} days with ${data.history.length} from the backup?`)) return;
+  rides = new Set(data.history);
+  Object.assign(settings, data.settings);
+  saveRides();
+  saveSettings();
+  renderSetup();
+  renderCalendar();
 }
 
 /* ---------- Device: full screen, wake lock, sound, vibration ---------- */
@@ -175,6 +261,7 @@ function loadSaved() {
   if (!saved) return null;
   const left = totalOf(buildPhases(saved.settings)) - elapsedMs(saved) / 1000;
   if (left > 0) return { ...saved, left };
+  record(new Date(Date.now() + left * 1000));
   localStorage.removeItem(WORKOUT_KEY);
   return null;
 }
@@ -270,6 +357,7 @@ function stop() {
 }
 
 function finish() {
+  record();
   $("done-summary").textContent = `${fmt(workout.total)} · ${workout.settings.rounds} rounds`;
   stop();
   cue("finish");
@@ -289,3 +377,17 @@ $("pause").addEventListener("click", togglePause);
 $("skip").addEventListener("click", skip);
 $("end").addEventListener("click", end);
 $("back").addEventListener("click", () => showScreen("setup"));
+$("open-history").addEventListener("click", () => {
+  month = monthStart();
+  renderCalendar();
+  showScreen("history");
+});
+$("history-back").addEventListener("click", () => showScreen("setup"));
+$("cal-prev").addEventListener("click", () => shiftMonth(-1));
+$("cal-next").addEventListener("click", () => shiftMonth(1));
+$("backup").addEventListener("click", backup);
+$("restore").addEventListener("click", () => $("restore-file").click());
+$("restore-file").addEventListener("change", (e) => {
+  restore(e.target.files[0]);
+  e.target.value = "";
+});

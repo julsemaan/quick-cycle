@@ -40,7 +40,7 @@ body {
 .screen[hidden], [hidden] { display: none; }
 
 /* Setup */
-#setup { max-width: 30rem; margin: 0 auto; justify-content: center; }
+#setup, #history { max-width: 30rem; margin: 0 auto; justify-content: center; }
 h1 { font-size: 1.75rem; letter-spacing: -0.02em; }
 
 .fields { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
@@ -90,7 +90,27 @@ h1 { font-size: 1.75rem; letter-spacing: -0.02em; }
 }
 .btn:active { filter: brightness(1.2); }
 .btn.primary { background: var(--accent); color: #052e12; }
-#setup .btn { flex: none; }
+#setup .btn, #history > .btn { flex: none; }
+
+/* History */
+.cal-head { display: flex; align-items: center; gap: 0.5rem; }
+.cal-head .btn { flex: none; min-height: 3rem; padding: 0 1rem; }
+.cal-head h1 { flex: 1; text-align: center; font-size: 1.25rem; }
+.cal-head .btn:disabled { opacity: 0.3; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.35rem; }
+.cal-week { color: var(--muted); font-size: 0.85rem; text-align: center; }
+.cal-grid button {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+.cal-grid button[aria-pressed="true"] { background: var(--accent); color: #052e12; font-weight: 700; }
+.cal-grid button.today { outline: 2px solid var(--fg); outline-offset: -2px; }
+.cal-grid button:disabled { opacity: 0.3; }
 
 /* Workout */
 /* Bottom room keeps the controls clear of Android's "swipe to exit full screen" toast. */

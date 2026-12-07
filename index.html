@@ -21,6 +21,7 @@
     <ul id="fields" class="fields"></ul>
     <p class="total">Total <strong id="setup-total"></strong></p>
     <button id="continue" class="btn" hidden></button>
+    <button id="open-history" class="btn">History</button>
     <button id="start" class="btn primary">Start</button>
     <p class="hint">On iPhone, use Share → Add to Home Screen for true full screen.</p>
   </main>
@@ -51,6 +52,25 @@
       <div id="done-summary" class="next"></div>
     </div>
     <button id="back" class="btn primary">Back</button>
+  </main>
+
+  <main id="history" class="screen" hidden>
+    <div class="cal-head">
+      <button id="history-back" class="btn">Back</button>
+      <button id="cal-prev" class="btn" aria-label="Previous month">‹</button>
+      <h1 id="cal-title"></h1>
+      <button id="cal-next" class="btn" aria-label="Next month">›</button>
+    </div>
+    <div class="cal-week" aria-hidden="true">
+      <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
+    </div>
+    <div id="cal-days" class="cal-grid"></div>
+    <p id="cal-count" class="total"></p>
+    <div class="controls">
+      <button id="backup" class="btn">Back up</button>
+      <button id="restore" class="btn">Restore</button>
+    </div>
+    <input type="file" id="restore-file" accept=".json,application/json" hidden>
   </main>
 </body>
 </html>
